@@ -1,0 +1,196 @@
+<div class="bg-white border rounded-3 p-3 mb-4 d-flex flex-wrap justify-content-between align-items-center gap-2 shadow-sm">
+    <div>
+        <span class="text-secondary me-2">Bàn đang ngồi:</span>
+        <span class="badge bg-dark fs-6 px-3 py-2"><%= table.table_name %></span>
+        <% if (isLocked) { %>
+            <span class="badge bg-secondary-subtle text-dark border ms-2 px-2 py-2">Gọi thêm món (Hóa đơn mới)</span>
+        <% } %>
+    </div>
+    <div class="d-flex gap-2">
+        <% if (isLocked) { %>
+            <a href="/my-orders" class="btn btn-outline-dark btn-sm fw-semibold px-3">Hóa đơn đã đặt</a>
+        <% } else { %>
+            <a href="/" class="btn btn-outline-secondary btn-sm px-3">Chọn lại bàn</a>
+        <% } %>
+    </div>
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-7">
+        <h5 class="fw-bold mb-3">Thực Đơn Hôm Nay</h5>
+        <div class="row g-3">
+            <% products.forEach(p => { %>
+                <div class="col-sm-6">
+                    <div class="card menu-card h-100 bg-white shadow-sm">
+                        <div class="card-body d-flex flex-column justify-content-between p-3">
+                            <div class="mb-3">
+                                <h6 class="fw-bold fs-6 mb-1 text-dark"><%= p.name %></h6>
+                                <div class="text-danger fw-bold fs-6"><%= Number(p.price).toLocaleString('vi-VN') %> đ</div>
+                            </div>
+                            <button type="button" class="btn btn-outline-dark btn-sm w-100 fw-semibold py-2"
+                                data-id="<%= p.id %>"
+                                data-name="<%= p.name %>"
+                                data-price="<%= p.price %>"
+                                onclick="addToCartFromBtn(this)">
+                                Thêm vào giỏ
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            <% }) %>
+        </div>
+    </div>
+
+    <div class="col-lg-5">
+        <div class="card sticky-cart bg-white shadow-sm">
+            <div class="card-header bg-white border-bottom py-3">
+                <h6 class="fw-bold mb-0">Đơn Hàng Của Quý Khách</h6>
+            </div>
+            <form action="/order/submit" method="POST" class="card-body p-3" onsubmit="return validateOrder()">
+                <input type="hidden" name="table_id" value="<%= table.id %>">
+                <input type="hidden" name="cart_json" id="cart_json">
+
+                <div class="bg-light rounded-3 p-3 mb-3 border">
+                    <div class="small fw-bold text-secondary mb-2">Thông tin khách hàng (Không bắt buộc)</div>
+                    <div class="mb-2">
+                        <input type="text" name="customer_phone" id="customer_phone" value="<%= customer.phone %>"
+                            class="form-control form-control-sm" placeholder="Số điện thoại (để lưu lịch sử gọi món)" onblur="lookupPhone()">
+                    </div>
+                    <div>
+                        <input type="text" name="customer_name" id="customer_name" value="<%= customer.name %>"
+                            class="form-control form-control-sm" placeholder="Tên của quý khách">
+                    </div>
+                </div>
+
+                <div id="cart-items" class="mb-3 text-muted small py-2">Chưa có món nào được chọn.</div>
+
+                <div class="d-flex justify-content-between align-items-center border-top pt-3 mb-3">
+                    <span class="fw-bold text-secondary">Tổng cộng:</span>
+                    <span class="fw-bold text-danger fs-4" id="cart-total">0 đ</span>
+                </div>
+
+                <div class="mb-4">
+                    <div class="small fw-bold text-secondary mb-2">Hình thức thanh toán:</div>
+                    <label class="payment-option d-flex align-items-center p-2 mb-2" for="payCash">
+                        <input class="form-check-input ms-1 me-2" type="radio" name="payment_method" id="payCash" value="cash" checked>
+                        <span class="fw-semibold">Thanh toán tại quầy</span>
+                    </label>
+                    <label class="payment-option d-flex align-items-center p-2" for="payQR">
+                        <input class="form-check-input ms-1 me-2" type="radio" name="payment_method" id="payQR" value="qr_transfer">
+                        <span class="fw-semibold">Thanh toán qua mã QR</span>
+                    </label>
+                </div>
+
+                <button type="submit" class="btn btn-dark w-100 fw-bold py-3 fs-6">Xác Nhận Đặt Món</button>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+    const CART_KEY = 'restaurant_cart';
+    const CURRENT_TABLE_ID = '<%= table.id %>';
+    const CURRENT_TOKEN = '<%= table.current_session_token || "" %>';
+
+    let savedData = null;
+    try {
+        savedData = JSON.parse(localStorage.getItem(CART_KEY));
+    } catch (e) {
+        savedData = null;
+    }
+
+    let cart = [];
+    if (savedData && savedData.tableId === CURRENT_TABLE_ID && savedData.token === CURRENT_TOKEN) {
+        cart = savedData.items || [];
+    } else {
+        localStorage.removeItem(CART_KEY);
+    }
+
+    function saveCart() {
+        localStorage.setItem(CART_KEY, JSON.stringify({
+            tableId: CURRENT_TABLE_ID,
+            token: CURRENT_TOKEN,
+            items: cart
+        }));
+    }
+
+    function addToCartFromBtn(btn) {
+        const id = Number(btn.dataset.id);
+        const name = btn.dataset.name;
+        const price = Number(btn.dataset.price);
+        addToCart(id, name, price);
+    }
+
+    function addToCart(id, name, price) {
+        const existing = cart.find(item => item.product_id === id);
+        if (existing) {
+            existing.quantity += 1;
+        } else {
+            cart.push({ product_id: id, name: name, price: price, quantity: 1 });
+        }
+        saveCart();
+        renderCart();
+    }
+
+    function changeQty(index, delta) {
+        cart[index].quantity += delta;
+        if (cart[index].quantity <= 0) {
+            cart.splice(index, 1);
+        }
+        saveCart();
+        renderCart();
+    }
+
+    function renderCart() {
+        const container = document.getElementById('cart-items');
+        const totalEl = document.getElementById('cart-total');
+
+        if (cart.length === 0) {
+            container.innerHTML = 'Chưa có món nào được chọn.';
+            totalEl.innerText = '0 đ';
+            return;
+        }
+
+        let total = 0;
+        container.innerHTML = cart.map((item, index) => {
+            const subTotal = item.price * item.quantity;
+            total += subTotal;
+            return `
+                <div class="d-flex justify-content-between align-items-center border-bottom py-2 text-dark">
+                    <div>
+                        <div class="fw-semibold">${item.name}</div>
+                        <div class="text-secondary small">${subTotal.toLocaleString('vi-VN')} đ</div>
+                    </div>
+                    <div class="btn-group btn-group-sm">
+                        <button type="button" class="btn btn-outline-secondary px-2" onclick="changeQty(${index}, -1)">-</button>
+                        <span class="btn btn-light disabled fw-bold text-dark px-3">${item.quantity}</span>
+                        <button type="button" class="btn btn-outline-secondary px-2" onclick="changeQty(${index}, 1)">+</button>
+                    </div>
+                </div>
+            `;
+        }).join('');
+
+        totalEl.innerText = total.toLocaleString('vi-VN') + ' đ';
+    }
+
+    async function lookupPhone() {
+        const phone = document.getElementById('customer_phone').value.trim();
+        if (!phone) return;
+        const res = await fetch(`/api/customer/lookup?phone=${encodeURIComponent(phone)}`);
+        const result = await res.json();
+        if (result.success && result.data) {
+            document.getElementById('customer_name').value = result.data.name;
+        }
+    }
+
+    function validateOrder() {
+        if (cart.length === 0) {
+            alert('Vui lòng chọn ít nhất 1 món trước khi xác nhận.');
+            return false;
+        }
+        document.getElementById('cart_json').value = JSON.stringify(cart);
+        return true;
+    }
+
+    renderCart();
+</script>

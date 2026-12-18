@@ -1,0 +1,82 @@
+<div class="row justify-content-center">
+    <div class="col-md-6 col-lg-5">
+        <div class="card border shadow-sm rounded-4 p-4 text-center bg-white">
+            <div class="mb-3">
+                <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2 fs-6">
+                    Đặt món thành công
+                </span>
+            </div>
+
+            <h4 class="fw-bold mb-1">Hóa Đơn #<%= order.id %> — <%= table.table_name %></h4>
+            <p class="text-secondary mb-4">Vui lòng chờ nhân viên xác nhận thanh toán và phục vụ món</p>
+
+            <% if (order.payment_method === 'qr_transfer') { %>
+                <div class="border rounded-3 bg-light p-3 mb-4">
+                    <div class="fw-bold text-dark mb-3">Thông Tin Chuyển Khoản QR</div>
+                    <canvas id="qrCanvas" width="190" height="190" data-seed="<%= order.id %>" class="border rounded bg-white p-2 mb-3"></canvas>
+                    <div class="text-start bg-white border rounded-2 p-3 small">
+                        <div class="d-flex justify-content-between mb-1">
+                            <span class="text-secondary">Ngân hàng:</span>
+                            <span class="fw-semibold">Vietcombank</span>
+                        </div>
+                        <div class="d-flex justify-content-between mb-1">
+                            <span class="text-secondary">Số tài khoản:</span>
+                            <span class="fw-semibold">1029384756</span>
+                        </div>
+                        <div class="d-flex justify-content-between mb-1">
+                            <span class="text-secondary">Chủ tài khoản:</span>
+                            <span class="fw-semibold">BISTRO COFFEE</span>
+                        </div>
+                        <div class="d-flex justify-content-between mb-1">
+                            <span class="text-secondary">Số tiền:</span>
+                            <span class="fw-bold text-danger"><%= Number(order.total_amount).toLocaleString('vi-VN') %> đ</span>
+                        </div>
+                        <div class="d-flex justify-content-between">
+                            <span class="text-secondary">Nội dung:</span>
+                            <span class="fw-bold text-dark">THANH TOAN BILL <%= order.id %></span>
+                        </div>
+                    </div>
+                </div>
+            <% } else { %>
+                <div class="border rounded-3 bg-warning-subtle p-3 mb-4">
+                    <div class="fw-semibold text-dark mb-1">Hình thức: Thanh toán tại quầy</div>
+                    <div class="fs-5 fw-bold text-danger">Tổng thanh toán: <%= Number(order.total_amount).toLocaleString('vi-VN') %> đ</div>
+                </div>
+            <% } %>
+
+            <div class="d-grid gap-2">
+                <a href="/my-orders" class="btn btn-outline-dark fw-semibold py-2">
+                    Xem lại hóa đơn
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    localStorage.removeItem('restaurant_cart');
+
+    const canvas = document.getElementById('qrCanvas');
+    if (canvas) {
+        const ctx = canvas.getContext('2d');
+        const seed = Number(canvas.dataset.seed);
+        const size = 19;
+        const cell = canvas.width / size;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#0f172a';
+
+        for (let r = 0; r < size; r++) {
+            for (let c = 0; c < size; c++) {
+                const isFinder = (r < 5 && c < 5) || (r < 5 && c >= size - 5) || (r >= size - 5 && c < 5);
+                if (isFinder) {
+                    const border = r === 0 || r === 4 || r === size - 1 || r === size - 5 || c === 0 || c === 4 || c === size - 1 || c === size - 5;
+                    const center = (r === 2 && c === 2) || (r === 2 && c === size - 3) || (r === size - 3 && c === 2);
+                    if (border || center) ctx.fillRect(c * cell, r * cell, cell, cell);
+                } else if (((r * 7 + c * 13 + seed) % 3) === 0) {
+                    ctx.fillRect(c * cell, r * cell, cell, cell);
+                }
+            }
+        }
+    }
+</script>

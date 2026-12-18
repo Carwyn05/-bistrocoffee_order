@@ -1,0 +1,40 @@
+<div class="row justify-content-center">
+    <div class="col-md-6">
+        <div class="card border shadow-sm bg-white p-4 text-center rounded-4">
+            <h4 class="fw-bold mb-2">Đã Gửi Yêu Cầu Mở <%= table.table_name %></h4>
+            <p class="text-secondary mb-4" id="request-message">
+                Nhân viên quầy đang kiểm tra và làm mới bàn cho quý khách. Trang sẽ tự động chuyển sang thực đơn ngay khi được duyệt.
+            </p>
+
+            <div class="bg-light border rounded-3 p-3 mb-4" id="status-box">
+                <div class="spinner-border spinner-border-sm text-dark me-2" role="status"></div>
+                <span class="fw-semibold text-dark">Đang chờ nhân viên xác nhận...</span>
+            </div>
+
+            <a href="/" class="btn btn-outline-secondary btn-sm px-4 py-2">Quay lại chọn bàn khác</a>
+        </div>
+    </div>
+</div>
+
+<script>
+    const requestId = '<%= request.id %>';
+
+    async function pollRequestStatus() {
+        try {
+            const res = await fetch(`/api/table-request/${requestId}`);
+            const result = await res.json();
+            if (result.success && result.data) {
+                if (result.data.status === 'approved') {
+                    window.location.href = `/order?table_id=${result.data.table_id}`;
+                } else if (result.data.status === 'rejected') {
+                    document.getElementById('status-box').innerHTML =
+                        '<span class="text-danger fw-bold">Yêu cầu bị từ chối do bàn vẫn đang có khách sử dụng.</span>';
+                    document.getElementById('request-message').innerText =
+                        'Vui lòng chọn một bàn trống khác.';
+                }
+            }
+        } catch (err) {}
+    }
+
+    setInterval(pollRequestStatus, 3000);
+</script>

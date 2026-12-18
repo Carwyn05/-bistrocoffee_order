@@ -1,0 +1,399 @@
+<%
+    const unpaidByTable = {};
+    activeOrders.forEach(o => {
+        if (o.payment_status === 'unpaid') {
+            unpaidByTable[o.table_id] = (unpaidByTable[o.table_id] || 0) + Number(o.total_amount);
+        }
+    });
+%>
+
+<div id="requests-container" class="mb-4">
+    <% if (pendingRequests && pendingRequests.length > 0) { %>
+        <div class="alert alert-warning border-warning shadow-sm mb-0">
+            <div class="fw-bold mb-2">Yêu Cầu Mở Bàn Từ Khách Mới (<%= pendingRequests.length %>)</div>
+            <div class="d-flex flex-column gap-2">
+                <% pendingRequests.forEach(req => { %>
+                    <div class="bg-white border rounded-3 p-2 px-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div>
+                            <strong class="text-dark"><%= req.table_name %></strong>
+                            <span class="small text-secondary ms-2">Khách mới yêu cầu mở bàn (lúc <%= new Date(req.created_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) %>)</span>
+                        </div>
+                        <div class="d-flex gap-2">
+                            <button type="button" class="btn btn-success btn-sm fw-semibold px-3" data-id="<%= req.id %>" onclick="approveRequest(this.dataset.id)">
+                                Duyệt mở bàn
+                            </button>
+                            <button type="button" class="btn btn-outline-secondary btn-sm px-3" data-id="<%= req.id %>" onclick="rejectRequest(this.dataset.id)">
+                                Từ chối (Bàn còn khách)
+                            </button>
+                        </div>
+                    </div>
+                <% }) %>
+            </div>
+        </div>
+    <% } %>
+</div>
+
+<div class="mb-4">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h5 class="fw-bold mb-0">Sơ Đồ Trạng Thái Bàn</h5>
+        <span class="small text-secondary" id="sync-status">Tự động cập nhật mỗi 5 giây</span>
+    </div>
+    <div class="row g-3" id="tables-container">
+        <% tables.forEach(t => { %>
+            <% const tableUnpaid = unpaidByTable[t.id] || 0; %>
+            <div class="col-6 col-md-3">
+                <div class="staff-table-box p-3 text-center shadow-sm h-100 d-flex flex-column justify-content-between <%= t.status === 'occupied' ? 'occupied' : '' %>">
+                    <div>
+                        <div class="fw-bold fs-5 mb-2"><%= t.table_name %></div>
+                        <span class="badge rounded-pill px-3 py-2 <%= t.status === 'occupied' ? 'bg-danger' : 'bg-success' %>">
+                            <%= t.status === 'occupied' ? 'Đang phục vụ' : 'Trống' %>
+                        </span>
+                    </div>
+                    <% if (t.status === 'occupied') { %>
+                        <div class="mt-3 pt-2 border-top">
+                            <div class="small mb-2">
+                                <% if (tableUnpaid > 0) { %>
+                                    <span class="text-secondary">Cần thu: </span>
+                                    <strong class="text-danger"><%= tableUnpaid.toLocaleString('vi-VN') %> đ</strong>
+                                <% } else { %>
+                                    <span class="text-success fw-semibold">Đã thu đủ</span>
+                                <% } %>
+                            </div>
+                            <button type="button"
+                                class="btn btn-danger btn-sm w-100 fw-semibold"
+                                <%= tableUnpaid > 0 ? 'disabled' : '' %>
+                                data-id="<%= t.id %>"
+                                onclick="closeTable(this.dataset.id)">
+                                Khách đã rời bàn
+                            </button>
+                        </div>
+                    <% } %>
+                </div>
+            </div>
+        <% }) %>
+    </div>
+</div>
+
+<h5 class="fw-bold mb-3">Danh Sách Hóa Đơn Đang Phục Vụ (<span id="active-orders-count"><%= activeOrders.length %></span>)</h5>
+
+<div id="orders-container">
+    <% if (activeOrders.length === 0) { %>
+        <div class="bg-white border rounded-3 p-4 text-center text-secondary">
+            Hiện chưa có hóa đơn nào đang mở.
+        </div>
+    <% } else { %>
+        <div class="row g-4">
+            <% activeOrders.forEach(order => { %>
+                <div class="col-lg-6">
+                    <div class="card bill-card shadow-sm h-100 bg-white">
+                        <div class="card-header bg-dark text-white py-3 d-flex justify-content-between align-items-center">
+                            <span class="fw-bold fs-6"><%= order.table_name %> — Hóa đơn #<%= order.id %></span>
+                            <span class="badge px-3 py-2 <%= order.payment_status === 'paid' ? 'bg-success' : 'bg-danger' %>">
+                                <%= order.payment_status === 'paid' ? 'Đã thu tiền' : 'Chưa thu tiền' %>
+                            </span>
+                        </div>
+
+                        <div class="card-body d-flex flex-column justify-content-between p-3">
+                            <div>
+                                <div class="d-flex justify-content-between small text-secondary border-bottom pb-2 mb-3">
+                                    <span>Khách: <strong class="text-dark"><%= order.customer_name || 'Khách tại bàn' %></strong> <%= order.customer_phone ? '(' + order.customer_phone + ')' : '' %></span>
+                                    <span>Hình thức: <strong class="text-dark"><%= order.payment_method === 'cash' ? 'Tại quầy' : 'Mã QR' %></strong></span>
+                                </div>
+
+                                <ul class="list-group list-group-flush mb-3">
+                                    <% order.items.forEach(item => { %>
+                                        <li class="list-group-item px-0 py-2 d-flex justify-content-between align-items-center">
+                                            <span class="<%= item.item_status === 'served' ? 'text-decoration-line-through text-muted' : 'fw-semibold text-dark' %>">
+                                                <%= item.product_name %> — SL: <%= item.quantity %>
+                                            </span>
+                                            <% if (item.item_status === 'pending') { %>
+                                                <button type="button" class="btn btn-outline-success btn-sm px-3" data-id="<%= item.id %>" onclick="toggleServeItem(this.dataset.id)">
+                                                    Đã xong món
+                                                </button>
+                                            <% } else { %>
+                                                <div class="d-flex align-items-center gap-2">
+                                                    <span class="badge bg-secondary-subtle text-secondary border px-2 py-1">Đã lên món</span>
+                                                    <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-id="<%= item.id %>" onclick="toggleServeItem(this.dataset.id)">
+                                                        Hoàn tác
+                                                    </button>
+                                                </div>
+                                            <% } %>
+                                        </li>
+                                    <% }) %>
+                                </ul>
+                            </div>
+
+                            <div class="border-top pt-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                <div>
+                                    <span class="small text-secondary d-block">Tổng hóa đơn</span>
+                                    <span class="fw-bold text-danger fs-5"><%= Number(order.total_amount).toLocaleString('vi-VN') %> đ</span>
+                                </div>
+                                <div>
+                                    <% if (order.payment_status === 'unpaid') { %>
+                                        <button type="button" class="btn btn-primary btn-sm fw-semibold px-3 py-2" data-id="<%= order.id %>" onclick="confirmPay(this.dataset.id)">
+                                            Xác nhận đã thu tiền
+                                        </button>
+                                    <% } else { %>
+                                        <span class="small text-success fw-semibold">Đã hoàn tất thanh toán</span>
+                                    <% } %>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            <% }) %>
+        </div>
+    <% } %>
+</div>
+
+<script>
+    let isBusy = false;
+
+    function escapeHtml(str) {
+        if (!str) return '';
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    function renderDashboard(tables, activeOrders, pendingRequests) {
+        const requestsContainer = document.getElementById('requests-container');
+        if (pendingRequests && pendingRequests.length > 0) {
+            const reqHtml = pendingRequests.map(req => {
+                const timeStr = new Date(req.created_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+                return `
+                    <div class="bg-white border rounded-3 p-2 px-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div>
+                            <strong class="text-dark">${escapeHtml(req.table_name)}</strong>
+                            <span class="small text-secondary ms-2">Khách mới yêu cầu mở bàn (lúc ${timeStr})</span>
+                        </div>
+                        <div class="d-flex gap-2">
+                            <button type="button" class="btn btn-success btn-sm fw-semibold px-3" data-id="${req.id}" onclick="approveRequest(this.dataset.id)">
+                                Duyệt mở bàn
+                            </button>
+                            <button type="button" class="btn btn-outline-secondary btn-sm px-3" data-id="${req.id}" onclick="rejectRequest(this.dataset.id)">
+                                Từ chối (Bàn còn khách)
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            requestsContainer.innerHTML = `
+                <div class="alert alert-warning border-warning shadow-sm mb-0">
+                    <div class="fw-bold mb-2">Yêu Cầu Mở Bàn Từ Khách Mới (${pendingRequests.length})</div>
+                    <div class="d-flex flex-column gap-2">${reqHtml}</div>
+                </div>
+            `;
+        } else {
+            requestsContainer.innerHTML = '';
+        }
+
+        const unpaidByTable = {};
+        activeOrders.forEach(o => {
+            if (o.payment_status === 'unpaid') {
+                unpaidByTable[o.table_id] = (unpaidByTable[o.table_id] || 0) + Number(o.total_amount);
+            }
+        });
+
+        const tablesHtml = tables.map(t => {
+            const tableUnpaid = unpaidByTable[t.id] || 0;
+            const footerHtml = t.status === 'occupied'
+                ? `<div class="mt-3 pt-2 border-top">
+                       <div class="small mb-2">
+                           ${tableUnpaid > 0
+                               ? `<span class="text-secondary">Cần thu: </span><strong class="text-danger">${tableUnpaid.toLocaleString('vi-VN')} đ</strong>`
+                               : `<span class="text-success fw-semibold">Đã thu đủ</span>`
+                           }
+                       </div>
+                       <button type="button"
+                           class="btn btn-danger btn-sm w-100 fw-semibold"
+                           ${tableUnpaid > 0 ? 'disabled' : ''}
+                           data-id="${t.id}"
+                           onclick="closeTable(this.dataset.id)">
+                           Khách đã rời bàn
+                       </button>
+                   </div>`
+                : '';
+
+            return `
+                <div class="col-6 col-md-3">
+                    <div class="staff-table-box p-3 text-center shadow-sm h-100 d-flex flex-column justify-content-between ${t.status === 'occupied' ? 'occupied' : ''}">
+                        <div>
+                            <div class="fw-bold fs-5 mb-2">${escapeHtml(t.table_name)}</div>
+                            <span class="badge rounded-pill px-3 py-2 ${t.status === 'occupied' ? 'bg-danger' : 'bg-success'}">
+                                ${t.status === 'occupied' ? 'Đang phục vụ' : 'Trống'}
+                            </span>
+                        </div>
+                        ${footerHtml}
+                    </div>
+                </div>
+            `;
+        }).join('');
+        document.getElementById('tables-container').innerHTML = tablesHtml;
+        document.getElementById('active-orders-count').innerText = activeOrders.length;
+
+        const ordersContainer = document.getElementById('orders-container');
+        if (activeOrders.length === 0) {
+            ordersContainer.innerHTML = `
+                <div class="bg-white border rounded-3 p-4 text-center text-secondary">
+                    Hiện chưa có hóa đơn nào đang mở.
+                </div>
+            `;
+            return;
+        }
+
+        const ordersHtml = activeOrders.map(order => {
+            const itemsHtml = order.items.map(item => `
+                <li class="list-group-item px-0 py-2 d-flex justify-content-between align-items-center">
+                    <span class="${item.item_status === 'served' ? 'text-decoration-line-through text-muted' : 'fw-semibold text-dark'}">
+                        ${escapeHtml(item.product_name)} — SL: ${item.quantity}
+                    </span>
+                    ${item.item_status === 'pending'
+                        ? `<button type="button" class="btn btn-outline-success btn-sm px-3" data-id="${item.id}" onclick="toggleServeItem(this.dataset.id)">Đã xong món</button>`
+                        : `<div class="d-flex align-items-center gap-2">
+                               <span class="badge bg-secondary-subtle text-secondary border px-2 py-1">Đã lên món</span>
+                               <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-id="${item.id}" onclick="toggleServeItem(this.dataset.id)">Hoàn tác</button>
+                           </div>`
+                    }
+                </li>
+            `).join('');
+
+            const customerLabel = escapeHtml(order.customer_name || 'Khách tại bàn') +
+                (order.customer_phone ? ` (${escapeHtml(order.customer_phone)})` : '');
+            const payMethodLabel = order.payment_method === 'cash' ? 'Tại quầy' : 'Mã QR';
+
+            return `
+                <div class="col-lg-6">
+                    <div class="card bill-card shadow-sm h-100 bg-white">
+                        <div class="card-header bg-dark text-white py-3 d-flex justify-content-between align-items-center">
+                            <span class="fw-bold fs-6">${escapeHtml(order.table_name)} — Hóa đơn #${order.id}</span>
+                            <span class="badge px-3 py-2 ${order.payment_status === 'paid' ? 'bg-success' : 'bg-danger'}">
+                                ${order.payment_status === 'paid' ? 'Đã thu tiền' : 'Chưa thu tiền'}
+                            </span>
+                        </div>
+                        <div class="card-body d-flex flex-column justify-content-between p-3">
+                            <div>
+                                <div class="d-flex justify-content-between small text-secondary border-bottom pb-2 mb-3">
+                                    <span>Khách: <strong class="text-dark">${customerLabel}</strong></span>
+                                    <span>Hình thức: <strong class="text-dark">${payMethodLabel}</strong></span>
+                                </div>
+                                <ul class="list-group list-group-flush mb-3">
+                                    ${itemsHtml}
+                                </ul>
+                            </div>
+                            <div class="border-top pt-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                <div>
+                                    <span class="small text-secondary d-block">Tổng hóa đơn</span>
+                                    <span class="fw-bold text-danger fs-5">${Number(order.total_amount).toLocaleString('vi-VN')} đ</span>
+                                </div>
+                                <div>
+                                    ${order.payment_status === 'unpaid'
+                                        ? `<button type="button" class="btn btn-primary btn-sm fw-semibold px-3 py-2" data-id="${order.id}" onclick="confirmPay(this.dataset.id)">Xác nhận đã thu tiền</button>`
+                                        : `<span class="small text-success fw-semibold">Đã hoàn tất thanh toán</span>`
+                                    }
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }).join('');
+
+        ordersContainer.innerHTML = `<div class="row g-4">${ordersHtml}</div>`;
+    }
+
+    async function refreshDashboardData() {
+        if (isBusy) return;
+        try {
+            const res = await fetch('/staff/api/dashboard');
+            const result = await res.json();
+            if (result.success && result.data) {
+                renderDashboard(result.data.tables, result.data.activeOrders, result.data.pendingRequests);
+                const now = new Date().toLocaleTimeString('vi-VN');
+                document.getElementById('sync-status').innerText = `Tự động cập nhật lúc ${now}`;
+            }
+        } catch (err) {
+            document.getElementById('sync-status').innerText = 'Đang thử kết nối lại...';
+        }
+    }
+
+    async function toggleServeItem(itemId) {
+        isBusy = true;
+        try {
+            const res = await fetch(`/staff/api/items/${itemId}/serve`, { method: 'PATCH' });
+            const data = await res.json();
+            if (data.success) {
+                isBusy = false;
+                await refreshDashboardData();
+            }
+        } finally {
+            isBusy = false;
+        }
+    }
+
+    async function confirmPay(orderId) {
+        isBusy = true;
+        try {
+            const res = await fetch(`/staff/api/orders/${orderId}/pay`, { method: 'PATCH' });
+            const data = await res.json();
+            if (data.success) {
+                isBusy = false;
+                await refreshDashboardData();
+            }
+        } finally {
+            isBusy = false;
+        }
+    }
+
+    async function closeTable(tableId) {
+        isBusy = true;
+        try {
+            if (!confirm('Xác nhận khách đã rời bàn và đóng toàn bộ hóa đơn của bàn này?')) return;
+            const res = await fetch(`/staff/api/tables/${tableId}/close`, { method: 'POST' });
+            const data = await res.json();
+            if (data.success) {
+                isBusy = false;
+                await refreshDashboardData();
+            } else {
+                alert(data.message);
+            }
+        } finally {
+            isBusy = false;
+        }
+    }
+
+    async function approveRequest(requestId) {
+        isBusy = true;
+        try {
+            const res = await fetch(`/staff/api/table-requests/${requestId}/approve`, { method: 'POST' });
+            const data = await res.json();
+            if (data.success) {
+                isBusy = false;
+                await refreshDashboardData();
+            } else {
+                alert(data.message);
+            }
+        } finally {
+            isBusy = false;
+        }
+    }
+
+    async function rejectRequest(requestId) {
+        isBusy = true;
+        try {
+            const res = await fetch(`/staff/api/table-requests/${requestId}/reject`, { method: 'POST' });
+            const data = await res.json();
+            if (data.success) {
+                isBusy = false;
+                await refreshDashboardData();
+            }
+        } finally {
+            isBusy = false;
+        }
+    }
+
+    setInterval(refreshDashboardData, 5000);
+</script>
